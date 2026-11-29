@@ -1,0 +1,22 @@
+name: homarr-test
+
+services:
+  homarr:
+    container_name: homarr-dashboard
+    image: ghcr.io/homarr-labs/homarr:v2.12.0
+    restart: unless-stopped
+    environment:
+      SECRET_ENCRYPTION_KEY_FILE: /run/secrets/homarr_encryption_key
+    secrets:
+      - homarr_encryption_key
+    ports:
+      - "127.0.0.1:7575:7575"
+    volumes:
+      - homarr-data:/appdata
+
+volumes:
+  homarr-data:
+
+secrets:
+  homarr_encryption_key:
+    file: ./secrets/homarr_encryption_key

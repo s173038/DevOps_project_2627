@@ -1,4 +1,7 @@
+# docker 
 .env
-.env.*
 secrets/*
+
+# apps
 data/*
+backup/*

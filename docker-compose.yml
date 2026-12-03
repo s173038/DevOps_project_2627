@@ -10,7 +10,7 @@ services:
     secrets:
       - homarr_encryption_key
     ports:
-      - "127.0.0.1:7575:7575"
+      - "7575:7575"
     volumes:
       - ./data/homarr:/appdata
       - /var/run/docker.sock:/var/run/docker.sock
@@ -26,14 +26,104 @@ services:
     volumes:
       - ./data/syncthing:/var/syncthing
     ports:
-      - "127.0.0.1:8384:8384"
+      - "8384:8384"
       - "22000:22000/tcp"
       - "22000:22000/udp"
       - "21027:21027/udp"
 
+  borg:
+    image: ainullcode/borg-ui:latest
+    container_name: borg-web
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8081}:${PORT:-8081}"
+    volumes:
+      - ./data/borg-ui:/data
+      - ./data/borg-cache:/home/borg/.cache/borg
+      - /etc/localtime:/etc/localtime:ro
+      - ./data:/local:ro
+      - ./backup:/backup:rw
+    environment:
+      - PORT=${PORT:-8081}
+      - PUID=${PUID:-1001}
+      - PGID=${PGID:-1001}
+      - TZ=${TZ:-UTC}
+      - LOCAL_MOUNT_POINTS=/local,/backup
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --maxmemory 2gb
+      --maxmemory-policy allkeys-lru
+      --save ""
+      --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  postgress:
+    image: postgres:18-alpine
+    container_name: postgres_18
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      - POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      - POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - ./data/pgadmin:/var/lib/pgadmin
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin
+    restart: unless-stopped
+    environment:
+      - PGADMIN_DEFAULT_EMAIL: ${DEFAULT_EMAIL:admin@example.com}
+      - PGADMIN_DEFAULT_PASSWORD_FILE: /run/secrets/pgadmin_password
+    secrets:
+      - pgadmin_password
+    volumes:
+      - ./data/pgadmin:/var/lib/pgadmin
+    networks:
+      - default
+      - backend
+    depends_on:
+      postgres:
+        depends_on:
+          condition: service_healthy
+
+
+networks:
+  backend:
+    internal: true
+
 volumes:
   homarr-data:
+  borg_data:
+  borg_cache:
 
 secrets:
   homarr_encryption_key:
     file: ./secrets/homarr_encryption_key
+  postgres_password:
+    file: ./secrets/postgres_password
+  pgadmin_password:
+    file: ./secrets/pgadmin_password

@@ -1,4 +1,4 @@
-name: homarr-test
+name: devops-project
 
 services:
   homarr:
@@ -18,7 +18,7 @@ services:
   syncthing:
     image: syncthing/syncthing:latest
     container_name: syncthing
-    hostname: sync_vault
+    hostname: sync-vault
     restart: unless-stopped
     environment:
       - PUID=1000
@@ -72,16 +72,18 @@ services:
       timeout: 3s
       retries: 3
 
-  postgress:
+  postgres:
     image: postgres:18-alpine
     container_name: postgres_18
     restart: unless-stopped
     environment:
-      - POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      - POSTGRES_DB: ${POSTGRES_DB:-appdb}
-      - POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
     volumes:
-      - ./data/pgadmin:/var/lib/pgadmin
+      - ./data/postgres:/var/lib/postgresql
     networks:
       - backend
     healthcheck:
@@ -96,10 +98,12 @@ services:
     container_name: pgadmin
     restart: unless-stopped
     environment:
-      - PGADMIN_DEFAULT_EMAIL: ${DEFAULT_EMAIL:admin@example.com}
-      - PGADMIN_DEFAULT_PASSWORD_FILE: /run/secrets/pgadmin_password
+      PGADMIN_DEFAULT_EMAIL: ${DEFAULT_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD_FILE: /run/secrets/pgadmin_password
     secrets:
       - pgadmin_password
+    ports:
+      - "5050:80"
     volumes:
       - ./data/pgadmin:/var/lib/pgadmin
     networks:
@@ -107,18 +111,11 @@ services:
       - backend
     depends_on:
       postgres:
-        depends_on:
-          condition: service_healthy
-
+        condition: service_healthy
 
 networks:
   backend:
     internal: true
-
-volumes:
-  homarr-data:
-  borg_data:
-  borg_cache:
 
 secrets:
   homarr_encryption_key:

@@ -1,19 +1,84 @@
 name: devops-project
 
 services:
+  traefik:
+    image: traefik:v3.8
+    container_name: traefik
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - proxy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./certs:/certs:ro
+      - ./dynamic:/dynamic:ro
+    command:
+      # EntryPoints
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.web.http.redirections.entrypoint.permanent=true"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.websecure.http.tls=true"
+      # File provider (TLS certificates)
+      - "--providers.file.directory=/dynamic"
+      - "--providers.file.watch=true"
+      # Docker provider
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=proxy"
+      # Dashboard
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+      # Observability
+      - "--log.level=INFO"
+      - "--accesslog=true"
+      - "--metrics.prometheus=true"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`dashboard.docker.localhost`)"
+      - "traefik.http.routers.dashboard.entrypoints=websecure"
+      - "traefik.http.routers.dashboard.tls=true"
+      - "traefik.http.routers.dashboard.service=api@internal"
+      - "traefik.http.routers.dashboard.middlewares=dashboard-auth@docker"
+      - "traefik.http.middlewares.dashboard-auth.basicauth.users=${DASHBOARD_USER:?missing}:${DASHBOARD_PASSWORD_HASH:?missing}"
+
+  whoami:
+    image: traefik/whoami
+    container_name: whoami
+    restart: unless-stopped
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.whoami.rule=Host(`whoami.docker.localhost`)"
+      - "traefik.http.routers.whoami.entrypoints=websecure"
+      - "traefik.http.routers.whoami.tls=true"
+
   homarr:
-    container_name: homarr-dashboard
     image: ghcr.io/homarr-labs/homarr:v2.12.0
+    container_name: homarr-dashboard
     restart: unless-stopped
     environment:
       SECRET_ENCRYPTION_KEY_FILE: /run/secrets/homarr_encryption_key
     secrets:
       - homarr_encryption_key
-    ports:
-      - "7575:7575"
     volumes:
       - ./data/homarr:/appdata
+      # Gives Homarr control of Docker. Remove if you don't need the integration.
       - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.homarr.rule=Host(`homarr.docker.localhost`)"
+      - "traefik.http.routers.homarr.entrypoints=websecure"
+      - "traefik.http.routers.homarr.tls=true"
+      - "traefik.http.services.homarr.loadbalancer.server.port=7575"
 
   syncthing:
     image: syncthing/syncthing:latest
@@ -26,17 +91,23 @@ services:
     volumes:
       - ./data/syncthing:/var/syncthing
     ports:
-      - "8384:8384"
+      # Sync and discovery only; the web UI goes through Traefik
       - "22000:22000/tcp"
       - "22000:22000/udp"
       - "21027:21027/udp"
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.syncthing.rule=Host(`syncthing.docker.localhost`)"
+      - "traefik.http.routers.syncthing.entrypoints=websecure"
+      - "traefik.http.routers.syncthing.tls=true"
+      - "traefik.http.services.syncthing.loadbalancer.server.port=8384"
 
   borg:
     image: ainullcode/borg-ui:latest
     container_name: borg-web
     restart: unless-stopped
-    ports:
-      - "${PORT:-8081}:${PORT:-8081}"
     volumes:
       - ./data/borg-ui:/data
       - ./data/borg-cache:/home/borg/.cache/borg
@@ -55,6 +126,15 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    networks:
+      - proxy
+      - backend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.borg.rule=Host(`borg.docker.localhost`)"
+      - "traefik.http.routers.borg.entrypoints=websecure"
+      - "traefik.http.routers.borg.tls=true"
+      - "traefik.http.services.borg.loadbalancer.server.port=${PORT:-8081}"
 
   redis:
     image: redis:7-alpine
@@ -66,6 +146,8 @@ services:
       --maxmemory-policy allkeys-lru
       --save ""
       --appendonly no
+    networks:
+      - backend
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -102,19 +184,55 @@ services:
       PGADMIN_DEFAULT_PASSWORD_FILE: /run/secrets/pgadmin_password
     secrets:
       - pgadmin_password
-    ports:
-      - "5050:80"
     volumes:
       - ./data/pgadmin:/var/lib/pgadmin
-    networks:
-      - default
-      - backend
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - proxy
+      - backend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pgadmin.rule=Host(`pgadmin.docker.localhost`)"
+      - "traefik.http.routers.pgadmin.entrypoints=websecure"
+      - "traefik.http.routers.pgadmin.tls=true"
+      - "traefik.http.services.pgadmin.loadbalancer.server.port=80"
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - ./data/kuma:/app/data
+    environment:
+      - TZ=${TZ:-UTC}
+      - UMASK=0022
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.uptime-kuma.rule=Host(`monitor.docker.localhost`)"
+      - "traefik.http.routers.uptime-kuma.entrypoints=websecure"
+      - "traefik.http.routers.uptime-kuma.tls=true"
+      - "traefik.http.services.uptime-kuma.loadbalancer.server.port=3001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001"]
+      interval: 30s
+      retries: 3
+      start_period: 10s
+      timeout: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
+  proxy:
+    name: proxy
   backend:
+    name: backend
     internal: true
 
 secrets:

@@ -1,4 +1,4 @@
 .env
 .env.*
-secrets/
-homarr/appdata/
+secrets/*
+data/homarr/appdata/

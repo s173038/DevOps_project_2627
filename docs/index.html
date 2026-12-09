@@ -1,11 +1,162 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="nl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Uitleg over DevOps Project 2627: een Docker Compose-omgeving achter Traefik.">
+  <title>DevOps Project 2627</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1.0.4/css/bulma.min.css">
 </head>
 <body>
-    <h1>Project Documentatie</h1>
+
+<nav class="navbar is-dark" role="navigation" aria-label="hoofdnavigatie">
+  <div class="container">
+    <div class="navbar-brand">
+      <a class="navbar-item has-text-weight-bold" href="index.html">DevOps Project 2627</a>
+      <a role="button" class="navbar-burger" aria-label="menu" aria-expanded="false" data-target="mainNav">
+        <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+      </a>
+    </div>
+    <div id="mainNav" class="navbar-menu">
+      <div class="navbar-end">
+        <a class="navbar-item is-active" href="index.html">Project</a>
+        <a class="navbar-item" href="containers.html">Containers</a>
+        <a class="navbar-item" href="structuur.html">Projectstructuur</a>
+        <a class="navbar-item" href="diagram.html">Docker-diagram</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<section class="hero is-primary">
+  <div class="hero-body">
+    <div class="container">
+      <p class="title is-1">DevOps Project 2627</p>
+      <p class="subtitle">Een zelfgehoste Docker-omgeving achter Traefik, met lokale HTTPS, back-ups, monitoring en een eigen React-applicatie.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container content">
+    <h2>Waar gaat dit project over?</h2>
+    <p>
+      Dit project bundelt meerdere services in één Docker Compose-opzet (projectnaam <code>devops-project</code>).
+      Alle webinterfaces worden ontsloten via <strong>Traefik</strong> op adressen als
+      <code>https://&lt;naam&gt;.docker.localhost</code>. HTTP wordt automatisch (permanent) doorgestuurd naar HTTPS.
+    </p>
+    <p>
+      Alleen Traefik (poort 80 en 443) en Syncthing (synchronisatiepoorten) zijn naar de host gepubliceerd.
+      Databases en Redis draaien in een intern <code>backend</code>-netwerk dat niet van buiten bereikbaar is.
+    </p>
+  </div>
+</section>
+
+<section class="section pt-0">
+  <div class="container">
+    <h2 class="title is-4">Onderdelen</h2>
+    <div class="columns is-multiline">
+      <div class="column is-half-tablet is-one-quarter-desktop">
+        <div class="box" style="height:100%">
+          <p class="title is-5">Reverse proxy &amp; TLS</p>
+          <p>Traefik routeert verkeer op basis van hostnaam, regelt TLS met lokale certificaten en biedt een beveiligd dashboard.</p>
+        </div>
+      </div>
+      <div class="column is-half-tablet is-one-quarter-desktop">
+        <div class="box" style="height:100%">
+          <p class="title is-5">Applicatie</p>
+          <p>Een React-app (container <code>wealthnest</code>) die lokaal uit de map <code>app/</code> wordt gebouwd met een eigen Dockerfile.</p>
+        </div>
+      </div>
+      <div class="column is-half-tablet is-one-quarter-desktop">
+        <div class="box" style="height:100%">
+          <p class="title is-5">Data &amp; back-ups</p>
+          <p>PostgreSQL 18 met pgAdmin, Borg UI (met Redis) voor back-ups en Syncthing voor bestandssynchronisatie.</p>
+        </div>
+      </div>
+      <div class="column is-half-tablet is-one-quarter-desktop">
+        <div class="box" style="height:100%">
+          <p class="title is-5">Beheer &amp; monitoring</p>
+          <p>Homarr als startpagina, Uptime Kuma voor beschikbaarheid en Prometheus-metrics van Traefik.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section pt-0">
+  <div class="container content">
+    <h2>Uitgangspunten</h2>
+    <ul>
+      <li><strong>Alles als code:</strong> de volledige omgeving staat in <code>docker-compose.yml</code> en is met één commando te starten.</li>
+      <li><strong>Geheimen buiten het compose-bestand:</strong> wachtwoorden en sleutels worden via Docker secrets uit <code>secrets/</code> geladen.</li>
+      <li><strong>Minimale blootstelling:</strong> alleen Traefik en Syncthing publiceren poorten, het dashboard zit achter basic auth en <code>backend</code> is een intern netwerk.</li>
+      <li><strong>Herhaalbaar:</strong> <code>.env.example</code> beschrijft welke variabelen nodig zijn.</li>
+    </ul>
+
+    <h2>Snel starten</h2>
+    <ol>
+      <li>Kopieer de voorbeeldconfiguratie en vul de waarden in (o.a. <code>DASHBOARD_USER</code>, <code>DASHBOARD_PASSWORD_HASH</code> en <code>POSTGRES_USER</code>).</li>
+      <li>Maak in <code>secrets/</code> de bestanden <code>homarr_encryption_key</code>, <code>postgres_password</code> en <code>pgadmin_password</code> aan.</li>
+      <li>Zorg dat het lokale certificaat in <code>certs/</code> staat en door je browser wordt vertrouwd (bijvoorbeeld aangemaakt met mkcert).</li>
+      <li>Start de stack en open bijvoorbeeld <code>https://homarr.docker.localhost</code>.</li>
+    </ol>
+<pre><code>cp .env.example .env
+docker compose up -d --build
+docker compose ps</code></pre>
+    <p>De meeste browsers lossen <code>*.docker.localhost</code> automatisch op naar je eigen machine; een hosts-bestand is meestal niet nodig.</p>
+
+    <h2>Documentatie en CI/CD</h2>
+    <p>
+      Deze website staat in <code>docs/</code> en wordt bij elke wijziging automatisch gepubliceerd naar GitHub Pages
+      door een GitHub Actions-workflow in <code>.github/workflows/</code>.
+    </p>
+  </div>
+</section>
+
+<section class="section pt-0">
+  <div class="container">
+    <h2 class="title is-4">Verder lezen</h2>
+    <div class="columns">
+      <div class="column">
+        <a class="box" href="containers.html">
+          <p class="title is-5">Containers &rarr;</p>
+          <p class="has-text-grey">Alle services met image, hostnaam, netwerken, volumes en secrets.</p>
+        </a>
+      </div>
+      <div class="column">
+        <a class="box" href="structuur.html">
+          <p class="title is-5">Projectstructuur &rarr;</p>
+          <p class="has-text-grey">Welke map en welk bestand waarvoor dient.</p>
+        </a>
+      </div>
+      <div class="column">
+        <a class="box" href="diagram.html">
+          <p class="title is-5">Docker-diagram &rarr;</p>
+          <p class="has-text-grey">Netwerken, routing en verbindingen tussen de containers.</p>
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="content has-text-centered">
+    <p>DevOps Project 2627 &middot; gepubliceerd via GitHub Pages</p>
+  </div>
+</footer>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('.navbar-burger').forEach(function (burger) {
+    burger.addEventListener('click', function () {
+      var target = document.getElementById(burger.dataset.target);
+      burger.classList.toggle('is-active');
+      target.classList.toggle('is-active');
+      burger.setAttribute('aria-expanded', burger.classList.contains('is-active'));
+    });
+  });
+});
+</script>
 </body>
 </html>

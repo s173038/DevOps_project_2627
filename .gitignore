@@ -5,3 +5,6 @@ secrets/*
 # apps
 data/*
 backup/*
+
+# certs 
+certs/*.pem

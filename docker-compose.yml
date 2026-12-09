@@ -228,6 +228,21 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  react-app:
+    build:
+      context: ./app
+      dockerfile: ./Dockerfile
+    container_name: wealthnest
+    restart: unless-stopped
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.react.rule=Host(`fin.docker.localhost`)"
+      - "traefik.http.routers.react.entrypoints=websecure"
+      - "traefik.http.routers.react.tls=true"
+      - "traefik.http.services.react.loadbalancer.server.port=3000"
+
 networks:
   proxy:
     name: proxy

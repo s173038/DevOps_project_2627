@@ -1,0 +1,23 @@
+# Plak beide blokken onder "services:" in compose.yaml
+  ts-docs:
+    <<: *tailscale
+    container_name: ts-docs
+    hostname: docs
+    volumes:
+      - ./data/tailscale/docs:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  docs-site:
+    build:
+      context: ./documentation
+      args:
+        SITE_URL: https://docs.${TS_DOMAIN}
+    container_name: docs-site
+    restart: unless-stopped
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.docs.rule=Host(`docs.${TS_DOMAIN}`)"
+      - "traefik.http.routers.docs.entrypoints=funnel"
+      - "traefik.http.services.docs.loadbalancer.server.port=80"

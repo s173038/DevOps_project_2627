@@ -1,6 +1,115 @@
 name: devops-project
 
+# Gedeelde instellingen voor de Tailscale-sidecars (1 per publiek subdomein)
+x-tailscale: &tailscale
+  image: tailscale/tailscale:v1.106.5
+  restart: unless-stopped
+  environment:
+    TS_AUTHKEY: file:/run/secrets/ts_authkey
+    TS_STATE_DIR: /var/lib/tailscale
+    TS_SERVE_CONFIG: /config/serve.json
+    TS_AUTH_ONCE: "true"
+  secrets:
+    - ts_authkey
+  depends_on:
+    - traefik
+  networks:
+    - edge
+
 services:
+  ts-auth:
+    <<: *tailscale
+    container_name: ts-auth
+    hostname: auth
+    volumes:
+      - ./data/tailscale/auth:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-home:
+    <<: *tailscale
+    container_name: ts-home
+    hostname: home
+    volumes:
+      - ./data/tailscale/home:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-sync:
+    <<: *tailscale
+    container_name: ts-sync
+    hostname: sync
+    volumes:
+      - ./data/tailscale/sync:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-backup:
+    <<: *tailscale
+    container_name: ts-backup
+    hostname: backup
+    volumes:
+      - ./data/tailscale/backup:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-monitor:
+    <<: *tailscale
+    container_name: ts-monitor
+    hostname: monitor
+    volumes:
+      - ./data/tailscale/monitor:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-fin:
+    <<: *tailscale
+    container_name: ts-fin
+    hostname: fin
+    volumes:
+      - ./data/tailscale/fin:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-docs:
+    <<: *tailscale
+    container_name: ts-docs
+    hostname: docs
+    volumes:
+      - ./data/tailscale/docs:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  ts-rss:
+    <<: *tailscale
+    container_name: ts-rss
+    hostname: rss
+    volumes:
+      - ./data/tailscale/rss:/var/lib/tailscale
+      - ./tailscale/config:/config:ro
+
+  authelia:
+    image: authelia/authelia:4.39
+    container_name: authelia
+    restart: unless-stopped
+    environment:
+      TS_DOMAIN: ${TS_DOMAIN:?set TS_DOMAIN in .env}
+      TZ: ${TZ:-UTC}
+      X_AUTHELIA_CONFIG_FILTERS: template
+      AUTHELIA_SESSION_SECRET_FILE: /run/secrets/authelia_session
+      AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /run/secrets/authelia_storage
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE: /run/secrets/authelia_jwt
+    secrets:
+      - authelia_session
+      - authelia_storage
+      - authelia_jwt
+    volumes:
+      - ./authelia:/config:ro
+      - ./data/authelia:/data
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.authelia.rule=Host(`auth.${TS_DOMAIN}`)"
+      - "traefik.http.routers.authelia.entrypoints=funnel"
+      - "traefik.http.services.authelia.loadbalancer.server.port=9091"
+      - "traefik.http.middlewares.authelia.forwardauth.address=http://authelia:9091/api/authz/forward-auth"
+      - "traefik.http.middlewares.authelia.forwardauth.trustforwardheader=true"
+      - "traefik.http.middlewares.authelia.forwardauth.authresponseheaders=Remote-User,Remote-Groups,Remote-Name,Remote-Email"
+
   traefik:
     image: traefik:v3.8
     container_name: traefik
@@ -9,9 +118,10 @@ services:
       - no-new-privileges:true
     networks:
       - proxy
+      - edge
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./certs:/certs:ro
@@ -24,6 +134,9 @@ services:
       - "--entrypoints.web.http.redirections.entrypoint.permanent=true"
       - "--entrypoints.websecure.address=:443"
       - "--entrypoints.websecure.http.tls=true"
+      # Publiek verkeer: enkel van de Tailscale-sidecars (netwerk edge)
+      - "--entrypoints.funnel.address=:8000"
+      - "--entrypoints.funnel.forwardedheaders.trustedips=172.30.0.0/24"
       # File provider (TLS certificates)
       - "--providers.file.directory=/dynamic"
       - "--providers.file.watch=true"
@@ -47,17 +160,69 @@ services:
       - "traefik.http.routers.dashboard.middlewares=dashboard-auth@docker"
       - "traefik.http.middlewares.dashboard-auth.basicauth.users=${DASHBOARD_USER:?missing}:${DASHBOARD_PASSWORD_HASH:?missing}"
 
-  whoami:
-    image: traefik/whoami
-    container_name: whoami
+  # Statische uitlegpagina, bewust zonder login
+  setup-page:
+    image: nginx:1.31-alpine
+    container_name: setup-page
     restart: unless-stopped
+    volumes:
+      - ./site:/usr/share/nginx/html:ro
     networks:
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.whoami.rule=Host(`whoami.docker.localhost`)"
-      - "traefik.http.routers.whoami.entrypoints=websecure"
-      - "traefik.http.routers.whoami.tls=true"
+      - "traefik.http.routers.setup.rule=Host(`setup.${TS_DOMAIN}`)"
+      - "traefik.http.routers.setup.entrypoints=funnel"
+      - "traefik.http.services.setup.loadbalancer.server.port=80"
+
+  # RSS-lezer met eigen data in PostgreSQL
+  miniflux:
+    image: miniflux/miniflux:2.3.6
+    container_name: miniflux
+    restart: unless-stopped
+    environment:
+      DATABASE_URL_FILE: /run/secrets/miniflux_database_url
+      RUN_MIGRATIONS: "1"
+      CREATE_ADMIN: "1"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD_FILE: /run/secrets/miniflux_admin_password
+      BASE_URL: https://rss.${TS_DOMAIN}
+    secrets:
+      - miniflux_database_url
+      - miniflux_admin_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - proxy
+      - backend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.rss.rule=Host(`rss.${TS_DOMAIN}`)"
+      - "traefik.http.routers.rss.entrypoints=funnel"
+      - "traefik.http.routers.rss.middlewares=authelia@docker"
+      - "traefik.http.services.rss.loadbalancer.server.port=8080"
+
+  # Dagelijkse databasedump; Borg neemt ./data/dumps mee
+  pg-backup:
+    image: postgres:18-alpine
+    container_name: pg-backup
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/scripts/pg-backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      TZ: ${TZ:-UTC}
+    secrets:
+      - postgres_password
+    volumes:
+      - ./backup-scripts:/scripts:ro
+      - ./data/dumps:/dumps
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
 
   homarr:
     image: ghcr.io/homarr-labs/homarr:v2.12.0
@@ -69,19 +234,19 @@ services:
       - homarr_encryption_key
     volumes:
       - ./data/homarr:/appdata
-      # Gives Homarr control of Docker. Remove if you don't need the integration.
-      - /var/run/docker.sock:/var/run/docker.sock
+      # Docker-integratie staat uit: de socket geeft volledige controle over de host
+      # - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.homarr.rule=Host(`homarr.docker.localhost`)"
-      - "traefik.http.routers.homarr.entrypoints=websecure"
-      - "traefik.http.routers.homarr.tls=true"
+      - "traefik.http.routers.homarr.rule=Host(`home.${TS_DOMAIN:?set TS_DOMAIN in .env}`)"
+      - "traefik.http.routers.homarr.entrypoints=funnel"
+      - "traefik.http.routers.homarr.middlewares=authelia@docker"
       - "traefik.http.services.homarr.loadbalancer.server.port=7575"
 
   syncthing:
-    image: syncthing/syncthing:latest
+    image: syncthing/syncthing:2
     container_name: syncthing
     hostname: sync-vault
     restart: unless-stopped
@@ -91,7 +256,7 @@ services:
     volumes:
       - ./data/syncthing:/var/syncthing
     ports:
-      # Sync and discovery only; the web UI goes through Traefik
+      # Alleen sync en discovery; de web UI loopt via Traefik
       - "22000:22000/tcp"
       - "22000:22000/udp"
       - "21027:21027/udp"
@@ -99,9 +264,9 @@ services:
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.syncthing.rule=Host(`syncthing.docker.localhost`)"
-      - "traefik.http.routers.syncthing.entrypoints=websecure"
-      - "traefik.http.routers.syncthing.tls=true"
+      - "traefik.http.routers.syncthing.rule=Host(`sync.${TS_DOMAIN:?set TS_DOMAIN in .env}`)"
+      - "traefik.http.routers.syncthing.entrypoints=funnel"
+      - "traefik.http.routers.syncthing.middlewares=authelia@docker"
       - "traefik.http.services.syncthing.loadbalancer.server.port=8384"
 
   borg:
@@ -131,10 +296,10 @@ services:
       - backend
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.borg.rule=Host(`borg.docker.localhost`)"
-      - "traefik.http.routers.borg.entrypoints=websecure"
-      - "traefik.http.routers.borg.tls=true"
-      - "traefik.http.services.borg.loadbalancer.server.port=${PORT:-8081}"
+      - "traefik.http.routers.borg.rule=Host(`backup.${TS_DOMAIN:?set TS_DOMAIN in .env}`)"
+      - "traefik.http.routers.borg.entrypoints=funnel"
+      - "traefik.http.routers.borg.middlewares=authelia@docker"
+      - "traefik.http.services.borg.loadbalancer.server.port=${BORG_PORT:-8081}"
 
   redis:
     image: redis:7-alpine
@@ -176,7 +341,7 @@ services:
       start_period: 30s
 
   pgadmin:
-    image: dpage/pgadmin4:latest
+    image: dpage/pgadmin4:9
     container_name: pgadmin
     restart: unless-stopped
     environment:
@@ -189,15 +354,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    ports:
+      - "127.0.0.1:5050:${pgadmin_PORT:-80}" # alleen lokaal, bewust niet publiek
     networks:
       - proxy
       - backend
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.pgadmin.rule=Host(`pgadmin.docker.localhost`)"
-      - "traefik.http.routers.pgadmin.entrypoints=websecure"
-      - "traefik.http.routers.pgadmin.tls=true"
-      - "traefik.http.services.pgadmin.loadbalancer.server.port=80"
 
   uptime-kuma:
     image: louislam/uptime-kuma:2
@@ -212,10 +373,10 @@ services:
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.uptime-kuma.rule=Host(`monitor.docker.localhost`)"
-      - "traefik.http.routers.uptime-kuma.entrypoints=websecure"
-      - "traefik.http.routers.uptime-kuma.tls=true"
-      - "traefik.http.services.uptime-kuma.loadbalancer.server.port=3001"
+      - "traefik.http.routers.uptime-kuma.rule=Host(`monitor.${TS_DOMAIN:?set TS_DOMAIN in .env}`)"
+      - "traefik.http.routers.uptime-kuma.entrypoints=funnel"
+      - "traefik.http.routers.uptime-kuma.middlewares=authelia@docker"
+      - "traefik.http.services.uptime-kuma.loadbalancer.server.port=${kuma_PORT:-3001}"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3001"]
       interval: 30s
@@ -238,12 +399,32 @@ services:
       - proxy
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.react.rule=Host(`fin.docker.localhost`)"
-      - "traefik.http.routers.react.entrypoints=websecure"
-      - "traefik.http.routers.react.tls=true"
-      - "traefik.http.services.react.loadbalancer.server.port=3000"
+      - "traefik.http.routers.react.rule=Host(`fin.${TS_DOMAIN:?set TS_DOMAIN in .env}`)"
+      - "traefik.http.routers.react.entrypoints=funnel"
+      - "traefik.http.routers.react.middlewares=authelia@docker"
+      - "traefik.http.services.react.loadbalancer.server.port=${FIN_PORT:-3000}"
+
+  docs-site:
+    build:
+      context: ./docs
+      args:
+        SITE_URL: https://docs.${TS_DOMAIN}
+    container_name: docs-site
+    restart: unless-stopped
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.docs.rule=Host(`docs.${TS_DOMAIN}`)"
+      - "traefik.http.routers.docs.entrypoints=funnel"
+      - "traefik.http.services.docs.loadbalancer.server.port=80"
 
 networks:
+  edge:
+    name: edge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
   proxy:
     name: proxy
   backend:
@@ -251,6 +432,18 @@ networks:
     internal: true
 
 secrets:
+  ts_authkey:
+    file: ./secrets/ts_authkey
+  authelia_session:
+    file: ./secrets/authelia_session
+  authelia_storage:
+    file: ./secrets/authelia_storage
+  authelia_jwt:
+    file: ./secrets/authelia_jwt
+  miniflux_database_url:
+    file: ./secrets/miniflux_database_url
+  miniflux_admin_password:
+    file: ./secrets/miniflux_admin_password
   homarr_encryption_key:
     file: ./secrets/homarr_encryption_key
   postgres_password:

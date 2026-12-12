@@ -1,0 +1,7 @@
+users:
+  braston:
+    displayname: 'braston'
+    password: '$argon2id$v=19$m=65536,t=3,p=4$ZLVrCbxfXzwnVYeq9CV7LQ$W989WFu3JuXg1Fe4VjpAdHCeJ+pYnbDf2ULqAlPkI28'
+    email: 'braston15@gmail.com'
+    groups:
+      - 'admins'

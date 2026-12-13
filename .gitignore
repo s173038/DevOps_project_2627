@@ -8,3 +8,6 @@ backup/*
 
 # certs 
 config/certs/*.pem
+
+# Authelia
+authelia/users_database.yml

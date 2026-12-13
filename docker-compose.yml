@@ -97,7 +97,7 @@ services:
       - authelia_storage
       - authelia_jwt
     volumes:
-      - ./authelia:/config:ro
+      - ./authelia:/config
       - ./data/authelia:/data
     networks:
       - proxy
@@ -157,24 +157,9 @@ services:
       - "traefik.http.routers.dashboard.entrypoints=websecure"
       - "traefik.http.routers.dashboard.tls=true"
       - "traefik.http.routers.dashboard.service=api@internal"
-      - "traefik.http.routers.dashboard.middlewares=dashboard-auth@docker"
-      - "traefik.http.middlewares.dashboard-auth.basicauth.users=${DASHBOARD_USER:?missing}:${DASHBOARD_PASSWORD_HASH:?missing}"
+      - "traefik.http.routers.dashboard.middlewares=authelia@docker"
 
-  # Statische uitlegpagina, bewust zonder login
-  setup-page:
-    image: nginx:1.31-alpine
-    container_name: setup-page
-    restart: unless-stopped
-    volumes:
-      - ./site:/usr/share/nginx/html:ro
-    networks:
-      - proxy
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.setup.rule=Host(`setup.${TS_DOMAIN}`)"
-      - "traefik.http.routers.setup.entrypoints=funnel"
-      - "traefik.http.services.setup.loadbalancer.server.port=80"
-
+  
   # RSS-lezer met eigen data in PostgreSQL
   miniflux:
     image: miniflux/miniflux:2.3.6

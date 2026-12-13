@@ -1,7 +1,7 @@
 // @ts-check
 /** @type {import('@docusaurus/types').Config} */
 const config = {
-  title: 'DevOps Project 2627',
+  title: 'DevOps Project 2026 -2027',
   tagline: 'Documentatie van mijn self-hosted server',
   url: process.env.SITE_URL || 'http://localhost:3000',
   baseUrl: '/',
@@ -17,7 +17,7 @@ const config = {
     })],
   ],
   themeConfig: /** @type {import('@docusaurus/preset-classic').ThemeConfig} */ ({
-    navbar: { title: 'DevOps Project 2627' },
+    navbar: { title: 'DevOps Project 2026 -2027' },
   }),
 };
 module.exports = config;

@@ -1,0 +1,10 @@
+:root {
+  --ifm-color-primary: #2f5d8a;
+  --ifm-color-primary-dark: #2a547c;
+  --ifm-color-primary-darker: #284f75;
+  --ifm-color-primary-darkest: #214161;
+  --ifm-color-primary-light: #346698;
+  --ifm-color-primary-lighter: #366b9f;
+  --ifm-color-primary-lightest: #3d79b3;
+}
+.docusaurus-mermaid-container svg * { pointer-events: none !important; }

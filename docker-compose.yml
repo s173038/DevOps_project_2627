@@ -81,7 +81,7 @@ services:
       - ./data/tailscale/rss:/var/lib/tailscale
       - ./tailscale/config:/config:ro
 
-  authelia:
+  authelia: 
     image: authelia/authelia:4.39
     container_name: authelia
     restart: unless-stopped

@@ -1,18 +1,30 @@
 server:
-  address: 'tcp://:9091/'
+  address: "tcp://:9091/"
 
 log:
-  level: 'info'
+  level: "info"
 
 authentication_backend:
   file:
-    path: '/config/users_database.yml'
+    path: "/config/users_database.yml"
 
 access_control:
-  default_policy: 'deny'
+  default_policy: "deny"
   rules:
+    # admins: alles, wachtwoord + 2FA
     - domain: '*.{{ env "TS_DOMAIN" }}'
-      policy: 'two_factor'
+      subject: "group:admins"
+      policy: "two_factor"
+    # lector: alles, alleen wachtwoord
+    - domain: '*.{{ env "TS_DOMAIN" }}'
+      subject: "group:lector"
+      policy: "one_factor"
+     # gast: alleen docs en home, alleen wachtwoord
+    - domain:
+        - 'docs.{{ env "TS_DOMAIN" }}'
+        - 'home.{{ env "TS_DOMAIN" }}'
+      subject: 'group:gast'
+      policy: 'one_factor'
 
 session:
   cookies:
@@ -22,13 +34,13 @@ session:
 
 regulation:
   max_retries: 3
-  find_time: '2m'
-  ban_time: '10m'
+  find_time: "2m"
+  ban_time: "10m"
 
 storage:
   local:
-    path: '/data/db.sqlite3'
+    path: "/data/db.sqlite3"
 
 notifier:
   filesystem:
-    filename: '/data/notification.txt'
+    filename: "/data/notification.txt"
